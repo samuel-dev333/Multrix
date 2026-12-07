@@ -3,6 +3,8 @@ package com.samuelDev.Multrix
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
   }
 
   private val status = mutableStateOf("Selecione um módulo para começar.")
+  private val hasBroadStorageAccess = mutableStateOf(false)
   private val destination = mutableStateOf("internal")
   private val selectedModule = mutableStateOf("Início")
   private val selectedFile = mutableStateOf("Nenhum arquivo selecionado.")
@@ -55,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    hasBroadStorageAccess.value = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
     destination.value = prefs.getString(PREF_DESTINATION, "internal") ?: "internal"
     createInternalFolders()
@@ -107,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       val currentStatus = status.value
+      val broadAccessGranted = hasBroadStorageAccess.value
       val currentDestination = destination.value
       val currentModule = selectedModule.value
       val currentFile = selectedFile.value
@@ -143,6 +148,21 @@ class MainActivity : ComponentActivity() {
               modifier = Modifier.fillMaxWidth()
             ) { Text("Importar arquivo") }
             Text("Arquivo: $currentFile")
+            Text("Acesso amplo ao armazenamento: " + if (broadAccessGranted) "Concedido" else "Não concedido")
+            OutlinedButton(onClick = {
+              if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                try {
+                  startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")))
+                } catch (_: android.content.ActivityNotFoundException) {
+                  startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+              } else {
+                status.value = "No Android 10 ou anterior, o acesso amplo é gerenciado pelas permissões legadas do sistema."
+              }
+            }, modifier = Modifier.fillMaxWidth()) {
+              Text(if (broadAccessGranted) "Gerenciar acesso amplo" else "Solicitar acesso amplo")
+            }
             Text("Destino: " + if (currentDestination == "sd") "Pasta selecionada" else "Armazenamento privado")
             OutlinedButton(onClick = {
               createInternalFolders()
@@ -171,6 +191,11 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    hasBroadStorageAccess.value = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R || Environment.isExternalStorageManager()
   }
 
   private fun queryDisplayName(uri: Uri): String {
